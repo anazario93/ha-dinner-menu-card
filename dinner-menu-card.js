@@ -60,6 +60,7 @@ class DinnerMenuCard extends HTMLElement {
     this._config = null;
     this._hass = null;
     this._events = [];
+    this._error = "";
     this._loadedKey = "";
     this._loadingKey = "";
     this._lastFetch = 0;
@@ -103,20 +104,25 @@ class DinnerMenuCard extends HTMLElement {
     this._loadingKey = key;
     const requestId = ++this._requestId;
     try {
-      const result = await this._hass.callWS({
-        type: "calendar/list_events",
-        entity_id: calendar,
-        start_date_time: localDateTime(start),
-        end_date_time: localDateTime(end),
+      const query = new URLSearchParams({
+        start: start.toISOString(),
+        end: end.toISOString(),
       });
+      const result = await this._hass.callApi(
+        "GET",
+        `calendars/${encodeURIComponent(calendar)}?${query.toString()}`
+      );
       if (requestId !== this._requestId) return;
-      this._events = Array.isArray(result?.events) ? result.events : [];
+      this._events = Array.isArray(result) ? result : [];
+      this._error = "";
       this._loadedKey = key;
-      this._lastFetch = Date.now();
     } catch (error) {
       console.warn("Dinner Menu Card: unable to load calendar events", error);
-      this._events = [];
-      this._loadedKey = key;
+      if (requestId === this._requestId) {
+        this._events = [];
+        this._error = error?.message || "Unable to load calendar events.";
+        this._loadedKey = key;
+      }
     } finally {
       this._lastFetch = Date.now();
       if (this._loadingKey === key) this._loadingKey = "";
@@ -220,6 +226,7 @@ class DinnerMenuCard extends HTMLElement {
         .meal + .meal { margin-top: 4px; }
         .empty { color: var(--secondary-text-color); font-style: italic; }
         .message { padding: 12px; color: var(--secondary-text-color); font-size: .9rem; }
+        .message.error { color: var(--error-color, #db4437); }
       </style>
       <ha-card>
         <div class="content">
@@ -227,7 +234,9 @@ class DinnerMenuCard extends HTMLElement {
             <span>${this._escape(this._config.title || "Dinner Menu")}</span>
             <span class="week-label">${dateRange}</span>
           </div>
-          <div class="days">${rows || '<div class="message">No dinners scheduled for this week.</div>'}</div>
+          <div class="days">${this._error
+        ? `<div class="message error">Unable to load calendar events: ${this._escape(this._error)}</div>`
+        : (rows || '<div class="message">No dinners scheduled for this week.</div>')}</div>
         </div>
       </ha-card>
     `;
