@@ -118,6 +118,7 @@ class DinnerMenuCard extends HTMLElement {
       this._events = [];
       this._loadedKey = key;
     } finally {
+      this._lastFetch = Date.now();
       if (this._loadingKey === key) this._loadingKey = "";
       this._render();
     }
@@ -129,9 +130,9 @@ class DinnerMenuCard extends HTMLElement {
     const calendar = this._config.calendar;
     const { start, end } = weekBounds();
     const key = `${calendar || ""}|${start.toDateString()}`;
-    if (calendar && (this._loadedKey !== key) && (this._loadingKey !== key)) {
+    if (calendar && this._loadedKey !== key) {
       this._renderLoading();
-      this._loadEvents(calendar, start, end, key);
+      if (this._loadingKey !== key) this._loadEvents(calendar, start, end, key);
       return;
     }
 
