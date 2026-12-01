@@ -1,4 +1,4 @@
-const VERSION = "2.0.2";
+const VERSION = "2.0.3";
 
 const DAYS = [
   { key: "sunday", label: "Sunday" },
@@ -253,7 +253,7 @@ class DinnerMenuCard extends HTMLElement {
             : ""}
           <div class="days">${this._error
         ? `<div class="message error">Unable to load calendar events: ${this._escape(this._error)}</div>`
-        : (rows || `<div class="message">No dinners scheduled for this week. (${this._events.length} calendar events received; ${parsedEventCount} matched.)</div>')}</div>
+        : (rows || '<div class="message">No dinners scheduled for this week.</div>')}</div>
         </div>
       </ha-card>
     `;
