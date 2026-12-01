@@ -36,7 +36,7 @@ function weekBounds(now = new Date()) {
 
 function parseLocalDate(value) {
   if (typeof value !== "string") return null;
-  const match = value.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!match) return null;
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
@@ -51,7 +51,7 @@ function eventStartDate(event) {
     if (typeof value.datetime === "string") return new Date(value.datetime);
   }
   if (typeof value === "string") {
-    if (/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return parseLocalDate(value);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return parseLocalDate(value);
     const parsed = new Date(value);
     return Number.isNaN(parsed.getTime()) ? parseLocalDate(value) : parsed;
   }
@@ -240,6 +240,7 @@ class DinnerMenuCard extends HTMLElement {
         .message { padding: 12px; color: var(--secondary-text-color); font-size: .9rem; }
         .message.error { color: var(--error-color, #db4437); }
         .diagnostic { margin: -4px 0 10px; color: var(--secondary-text-color); font-size: .72rem; }
+        .diagnostic { margin: -4px 0 10px; color: var(--secondary-text-color); font-size: .72rem; }
       </style>
       <ha-card>
         <div class="content">
@@ -247,6 +248,9 @@ class DinnerMenuCard extends HTMLElement {
             <span>${this._escape(this._config.title || "Dinner Menu")}</span>
             <span class="week-label">${dateRange}</span>
           </div>
+          ${parsedEventCount === 0 && !this._error
+            ? `<div class="diagnostic">Calendar returned ${this._events.length} event(s) for this week.</div>`
+            : ""}
           <div class="days">${this._error
         ? `<div class="message error">Unable to load calendar events: ${this._escape(this._error)}</div>`
         : (rows || `<div class="message">No dinners scheduled for this week. (${this._events.length} calendar events received; ${parsedEventCount} matched.)</div>')}</div>
