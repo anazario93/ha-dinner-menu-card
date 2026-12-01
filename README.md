@@ -1,18 +1,20 @@
 # Dinner Menu Card
 
-A simple, clean Home Assistant Lovelace card that displays a dinner menu for each day of the week using seven `input_text` helpers.
+A clean, minimalist Home Assistant Lovelace card that displays dinner plans from a Home Assistant calendar.
 
 No icons, emojis, images, or external dependencies.
 
 ## Features
 
-- Monday through Sunday menu.
+- Displays the current calendar week in **Sunday–Saturday** order.
+- Uses calendar event titles as dinner entries.
+- Supports multiple events on the same day.
 - Automatically highlights the current day.
-- Select each day's `input_text` helper in the visual editor.
-- Optional setting to hide days with an empty menu.
+- Optional setting to hide days with no scheduled events.
 - Configurable card title.
+- Visual editor with a calendar entity selector.
+- Refreshes calendar data periodically while the dashboard is open.
 - Adapts to Home Assistant themes and card colors.
-- HACS-compatible dashboard card.
 
 ## Installation
 
@@ -33,46 +35,28 @@ No icons, emojis, images, or external dependencies.
 4. Add `/local/dinner-menu-card.js` as a **JavaScript Module** resource.
 5. Refresh your browser.
 
-## Helpers
+## Calendar setup
 
-Create one Text helper for each day under **Settings → Devices & services → Helpers → Create helper → Text**.
+Create or use a Home Assistant calendar for dinner plans. Add each dinner as a calendar event and use the meal name as the event title (for example, "Chicken Parmesan"). The card uses the event's start date to place it under the correct day.
 
-Suggested entity IDs:
-
-| Day | Entity |
-| --- | --- |
-| Monday | `input_text.dinner_monday` |
-| Tuesday | `input_text.dinner_tuesday` |
-| Wednesday | `input_text.dinner_wednesday` |
-| Thursday | `input_text.dinner_thursday` |
-| Friday | `input_text.dinner_friday` |
-| Saturday | `input_text.dinner_saturday` |
-| Sunday | `input_text.dinner_sunday` |
-
-The entity IDs are suggestions only. You can select any `input_text` entity for each day in the card editor.
+The card requests events for the current Sunday at midnight through the following Sunday at midnight, then displays Sunday through Saturday.
 
 ## Configuration
 
-Add the card through the dashboard card picker, or use YAML:
+Add the card through the dashboard card picker, select your calendar in the visual editor, or use YAML:
 
 ```yaml
 type: custom:dinner-menu-card
 title: Weekly Dinner Menu
-monday: input_text.dinner_monday
-tuesday: input_text.dinner_tuesday
-wednesday: input_text.dinner_wednesday
-thursday: input_text.dinner_thursday
-friday: input_text.dinner_friday
-saturday: input_text.dinner_saturday
-sunday: input_text.dinner_sunday
+calendar: calendar.dinner_menu
 hide_empty_days: false
 ```
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `title` | string | `Dinner Menu` | Card heading |
-| `monday` … `sunday` | entity | — | The `input_text` helper for that day |
-| `hide_empty_days` | boolean | `false` | Hide days whose helper is blank or not selected |
+| `calendar` | entity | — | Home Assistant calendar entity containing dinner events |
+| `hide_empty_days` | boolean | `false` | Hide days with no calendar events |
 
 ## License
 
