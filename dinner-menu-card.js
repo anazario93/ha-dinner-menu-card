@@ -1,4 +1,4 @@
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
 
 const DAYS = [
   { key: "monday", label: "Monday" },
@@ -168,17 +168,24 @@ class DinnerMenuCardEditor extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._config = { ...DEFAULT_CONFIG };
+    this._hass = null;
+    this._form = null;
   }
 
   setConfig(config) {
     this._config = { ...DEFAULT_CONFIG, ...config };
-    this._render();
+    this._ensureForm();
+    if (this._form) this._form.data = this._config;
   }
 
   set hass(hass) {
     this._hass = hass;
-    const form = this.shadowRoot?.querySelector("ha-form");
-    if (form) form.hass = hass;
+    this._ensureForm();
+    if (this._form) this._form.hass = hass;
+  }
+
+  get hass() {
+    return this._hass;
   }
 
   _schema() {
@@ -186,34 +193,48 @@ class DinnerMenuCardEditor extends HTMLElement {
       { name: "title", selector: { text: {} } },
       ...DAYS.map((day) => ({
         name: day.key,
-        selector: { entity: { filter: [{ domain: "input_text" }] } },
+        selector: {
+          entity: {
+            filter: [{ domain: "input_text" }],
+          },
+        },
       })),
       { name: "hide_empty_days", selector: { boolean: {} } },
     ];
   }
 
-  _render() {
-    if (!this.shadowRoot) return;
+  _label(schema) {
+    if (schema.name === "title") return "Card title";
+    if (schema.name === "hide_empty_days") return "Hide days with no dinner entered";
+    const day = DAYS.find((item) => item.key === schema.name);
+    return day ? `${day.label} dinner helper` : schema.name;
+  }
+
+  _ensureForm() {
+    if (!this.shadowRoot || this._form) return;
+
     this.shadowRoot.innerHTML = `
       <style>
-        :host { display:block; }
-        .hint { color: var(--secondary-text-color); font-size: 12px; margin: 0 0 12px; }
-        ha-form { display:block; }
+        :host { display: block; }
+        .hint {
+          color: var(--secondary-text-color);
+          font-size: 12px;
+          line-height: 1.5;
+          margin: 0 0 12px;
+        }
+        ha-form { display: block; }
       </style>
-      <div class="hint">Choose an input_text helper for each day. Leave a day unselected if you do not need it.</div>
+      <div class="hint">
+        Select the input_text helper that contains each day's dinner. You can leave
+        a day blank if you do not want to use it.
+      </div>
       <ha-form></ha-form>
     `;
-    const form = this.shadowRoot.querySelector("ha-form");
-    form.hass = this._hass;
-    form.data = this._config;
-    form.schema = this._schema();
-    form.computeLabel = (schema) => {
-      if (schema.name === "title") return "Card title";
-      if (schema.name === "hide_empty_days") return "Hide days with no dinner entered";
-      const day = DAYS.find((item) => item.key === schema.name);
-      return day ? day.label + " dinner helper" : schema.name;
-    };
-    form.addEventListener("value-changed", (event) => {
+
+    this._form = this.shadowRoot.querySelector("ha-form");
+    this._form.schema = this._schema();
+    this._form.computeLabel = (schema) => this._label(schema);
+    this._form.addEventListener("value-changed", (event) => {
       event.stopPropagation();
       this._config = { ...this._config, ...event.detail.value };
       this.dispatchEvent(new CustomEvent("config-changed", {
@@ -222,6 +243,9 @@ class DinnerMenuCardEditor extends HTMLElement {
         composed: true,
       }));
     });
+
+    if (this._hass) this._form.hass = this._hass;
+    this._form.data = this._config;
   }
 }
 
