@@ -239,6 +239,7 @@ class DinnerMenuCard extends HTMLElement {
         .empty { color: var(--secondary-text-color); font-style: italic; }
         .message { padding: 12px; color: var(--secondary-text-color); font-size: .9rem; }
         .message.error { color: var(--error-color, #db4437); }
+        .diagnostic { margin: -4px 0 10px; color: var(--secondary-text-color); font-size: .72rem; }
       </style>
       <ha-card>
         <div class="content">
