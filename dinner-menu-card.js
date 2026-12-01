@@ -1,4 +1,4 @@
-const VERSION = "2.0.1";
+const VERSION = "2.0.2";
 
 const DAYS = [
   { key: "sunday", label: "Sunday" },
@@ -34,21 +34,26 @@ function weekBounds(now = new Date()) {
   return { start, end };
 }
 
+function parseLocalDate(value) {
+  if (typeof value !== "string") return null;
+  const match = value.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+  if (!match) return null;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
 function eventStartDate(event) {
-  const value = event.start;
+  const value = event?.start ?? event?.start_date ?? event?.start_time;
+  // Home Assistant REST returns all-day events as { date: "YYYY-MM-DD" }
+  // and timed events as { dateTime: "ISO timestamp" }.
   if (value && typeof value === "object") {
-    if (value.date) {
-      const [year, month, day] = value.date.split("-").map(Number);
-      return new Date(year, month - 1, day);
-    }
-    if (value.dateTime) return new Date(value.dateTime);
+    if (typeof value.date === "string") return parseLocalDate(value.date);
+    if (typeof value.dateTime === "string") return new Date(value.dateTime);
+    if (typeof value.datetime === "string") return new Date(value.datetime);
   }
   if (typeof value === "string") {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      const [year, month, day] = value.split("-").map(Number);
-      return new Date(year, month - 1, day);
-    }
-    return new Date(value);
+    if (/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return parseLocalDate(value);
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? parseLocalDate(value) : parsed;
   }
   return null;
 }
@@ -113,7 +118,13 @@ class DinnerMenuCard extends HTMLElement {
         `calendars/${encodeURIComponent(calendar)}?${query.toString()}`
       );
       if (requestId !== this._requestId) return;
-      this._events = Array.isArray(result) ? result : [];
+      this._events = Array.isArray(result)
+        ? result
+        : Array.isArray(result?.events)
+          ? result.events
+          : Array.isArray(result?.[calendar]?.events)
+            ? result[calendar].events
+            : [];
       this._error = "";
       this._loadedKey = key;
     } catch (error) {
@@ -155,7 +166,7 @@ class DinnerMenuCard extends HTMLElement {
       const date = eventStartDate(event);
       if (!date || Number.isNaN(date.getTime())) continue;
       const dayKey = DAYS[date.getDay()].key;
-      const title = String(event.summary || event.message || "").trim();
+      const title = String(event.summary || event.message || event.title || "").trim();
       if (title) mealsByDay[dayKey].push(title);
     }
 
@@ -168,6 +179,7 @@ class DinnerMenuCard extends HTMLElement {
     const rangeEnd = new Date(end);
     rangeEnd.setDate(rangeEnd.getDate() - 1);
     const dateRange = `${start.toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${rangeEnd.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+    const parsedEventCount = DAYS.reduce((total, day) => total + mealsByDay[day.key].length, 0);
     const rows = entries.map((day) => `
       <div class="day-row ${day.isToday ? "today" : ""}">
         <div class="day-name">${day.label}${day.isToday ? '<span class="today-label">TODAY</span>' : ""}</div>
@@ -236,7 +248,7 @@ class DinnerMenuCard extends HTMLElement {
           </div>
           <div class="days">${this._error
         ? `<div class="message error">Unable to load calendar events: ${this._escape(this._error)}</div>`
-        : (rows || '<div class="message">No dinners scheduled for this week.</div>')}</div>
+        : (rows || `<div class="message">No dinners scheduled for this week. (${this._events.length} calendar events received; ${parsedEventCount} matched.)</div>')}</div>
         </div>
       </ha-card>
     `;
