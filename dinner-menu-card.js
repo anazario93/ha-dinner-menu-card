@@ -177,6 +177,8 @@ class DinnerMenuCardEditor extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    const form = this.shadowRoot?.querySelector("ha-form");
+    if (form) form.hass = hass;
   }
 
   _schema() {
@@ -184,7 +186,7 @@ class DinnerMenuCardEditor extends HTMLElement {
       { name: "title", selector: { text: {} } },
       ...DAYS.map((day) => ({
         name: day.key,
-        selector: { entity: { filter: { domain: "input_text" } } },
+        selector: { entity: { filter: [{ domain: "input_text" }] } },
       })),
       { name: "hide_empty_days", selector: { boolean: {} } },
     ];
