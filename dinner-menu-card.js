@@ -1,13 +1,13 @@
-const VERSION = "1.0.1";
+const VERSION = "2.0.0";
 
 const DAYS = [
+  { key: "sunday", label: "Sunday" },
   { key: "monday", label: "Monday" },
   { key: "tuesday", label: "Tuesday" },
   { key: "wednesday", label: "Wednesday" },
   { key: "thursday", label: "Thursday" },
   { key: "friday", label: "Friday" },
   { key: "saturday", label: "Saturday" },
-  { key: "sunday", label: "Sunday" },
 ];
 
 const DEFAULT_CONFIG = {
@@ -16,13 +16,54 @@ const DEFAULT_CONFIG = {
   hide_empty_days: false,
 };
 
+const pad = (value) => String(value).padStart(2, "0");
+
+function localDateTime(date) {
+  const offset = -date.getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  const hours = pad(Math.floor(Math.abs(offset) / 60));
+  const minutes = pad(Math.abs(offset) % 60);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${sign}${hours}:${minutes}`;
+}
+
+function weekBounds(now = new Date()) {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  start.setDate(start.getDate() - start.getDay());
+  const end = new Date(start);
+  end.setDate(end.getDate() + 7);
+  return { start, end };
+}
+
+function eventStartDate(event) {
+  const value = event.start;
+  if (value && typeof value === "object") {
+    if (value.date) {
+      const [year, month, day] = value.date.split("-").map(Number);
+      return new Date(year, month - 1, day);
+    }
+    if (value.dateTime) return new Date(value.dateTime);
+  }
+  if (typeof value === "string") {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      const [year, month, day] = value.split("-").map(Number);
+      return new Date(year, month - 1, day);
+    }
+    return new Date(value);
+  }
+  return null;
+}
+
 class DinnerMenuCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
     this._config = null;
     this._hass = null;
-    this._lastRender = "";
+    this._events = [];
+    this._loadedKey = "";
+    this._loadingKey = "";
+    this._lastFetch = 0;
+    this._requestId = 0;
   }
 
   static getConfigElement() {
@@ -36,6 +77,7 @@ class DinnerMenuCard extends HTMLElement {
   setConfig(config) {
     if (!config) throw new Error("Invalid configuration");
     this._config = { ...DEFAULT_CONFIG, ...config };
+    this._loadedKey = "";
     this._render();
   }
 
@@ -49,39 +91,82 @@ class DinnerMenuCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 3;
+    return 4;
   }
 
   getGridOptions() {
     return { columns: 12, min_columns: 6, rows: "auto" };
   }
 
+  async _loadEvents(calendar, start, end, key) {
+    if (!this._hass || !calendar || this._loadingKey === key) return;
+    this._loadingKey = key;
+    const requestId = ++this._requestId;
+    try {
+      const result = await this._hass.callWS({
+        type: "calendar/list_events",
+        entity_id: calendar,
+        start_date_time: localDateTime(start),
+        end_date_time: localDateTime(end),
+      });
+      if (requestId !== this._requestId) return;
+      this._events = Array.isArray(result?.events) ? result.events : [];
+      this._loadedKey = key;
+      this._lastFetch = Date.now();
+    } catch (error) {
+      console.warn("Dinner Menu Card: unable to load calendar events", error);
+      this._events = [];
+      this._loadedKey = key;
+    } finally {
+      if (this._loadingKey === key) this._loadingKey = "";
+      this._render();
+    }
+  }
+
   _render() {
     if (!this.shadowRoot || !this._config || !this._hass) return;
 
-    const today = new Date().getDay();
-    const todayKey = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"][today];
-    const entries = DAYS.map((day) => {
-      const entityId = this._config[day.key];
-      const state = entityId ? this._hass.states[entityId] : null;
-      const meal = state && state.state !== "unknown" && state.state !== "unavailable"
-        ? state.state.trim()
-        : "";
-      return { ...day, meal, isToday: day.key === todayKey };
-    }).filter((day) => !this._config.hide_empty_days || day.meal);
+    const calendar = this._config.calendar;
+    const { start, end } = weekBounds();
+    const key = `${calendar || ""}|${start.toDateString()}`;
+    if (calendar && (this._loadedKey !== key) && (this._loadingKey !== key)) {
+      this._renderLoading();
+      this._loadEvents(calendar, start, end, key);
+      return;
+    }
 
-    const signature = JSON.stringify({
-      title: this._config.title,
-      hide: this._config.hide_empty_days,
-      entries,
-    });
-    if (signature === this._lastRender) return;
-    this._lastRender = signature;
+    // Refresh periodically so edits made in the calendar appear without reloading the dashboard.
+    if (calendar && this._loadedKey === key && Date.now() - this._lastFetch > 300000) {
+      this._loadedKey = "";
+      this._render();
+      return;
+    }
 
+    const today = new Date();
+    const mealsByDay = Object.fromEntries(DAYS.map((day) => [day.key, []]));
+    for (const event of this._events) {
+      const date = eventStartDate(event);
+      if (!date || Number.isNaN(date.getTime())) continue;
+      const dayKey = DAYS[date.getDay()].key;
+      const title = String(event.summary || event.message || "").trim();
+      if (title) mealsByDay[dayKey].push(title);
+    }
+
+    const entries = DAYS.map((day) => ({
+      ...day,
+      meals: mealsByDay[day.key],
+      isToday: day.key === DAYS[today.getDay()].key,
+    })).filter((day) => !this._config.hide_empty_days || day.meals.length > 0);
+
+    const rangeEnd = new Date(end);
+    rangeEnd.setDate(rangeEnd.getDate() - 1);
+    const dateRange = `${start.toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${rangeEnd.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
     const rows = entries.map((day) => `
       <div class="day-row ${day.isToday ? "today" : ""}">
         <div class="day-name">${day.label}${day.isToday ? '<span class="today-label">TODAY</span>' : ""}</div>
-        <div class="meal">${this._escape(day.meal || "No dinner planned")}</div>
+        <div class="meals">${day.meals.length
+          ? day.meals.map((meal) => `<div class="meal">${this._escape(meal)}</div>`).join("")
+          : '<div class="meal empty">No dinner planned</div>'}</div>
       </div>
     `).join("");
 
@@ -96,7 +181,7 @@ class DinnerMenuCard extends HTMLElement {
         .content { padding: 16px; }
         .header {
           display: flex;
-          align-items: center;
+          align-items: baseline;
           justify-content: space-between;
           gap: 12px;
           margin: 0 0 12px;
@@ -108,13 +193,10 @@ class DinnerMenuCard extends HTMLElement {
           color: var(--secondary-text-color);
           font-size: 0.7rem;
           font-weight: 500;
-          letter-spacing: .06em;
+          letter-spacing: .04em;
           white-space: nowrap;
         }
-        .day-row {
-          padding: 11px 12px;
-          border-top: 1px solid var(--divider-color);
-        }
+        .day-row { padding: 11px 12px; border-top: 1px solid var(--divider-color); }
         .day-row.today {
           background: var(--secondary-background-color);
           border-radius: 8px;
@@ -132,28 +214,38 @@ class DinnerMenuCard extends HTMLElement {
           letter-spacing: .055em;
           text-transform: uppercase;
         }
-        .today-label {
-          color: var(--primary-color);
-          font-size: .65rem;
-          letter-spacing: .04em;
-        }
+        .today-label { color: var(--primary-color); font-size: .65rem; letter-spacing: .04em; }
         .meal { font-size: .95rem; line-height: 1.45; overflow-wrap: anywhere; }
+        .meal + .meal { margin-top: 4px; }
         .empty { color: var(--secondary-text-color); font-style: italic; }
+        .message { padding: 12px; color: var(--secondary-text-color); font-size: .9rem; }
       </style>
       <ha-card>
         <div class="content">
           <div class="header">
             <span>${this._escape(this._config.title || "Dinner Menu")}</span>
-            <span class="week-label">THIS WEEK</span>
+            <span class="week-label">${dateRange}</span>
           </div>
-          <div class="days">${rows || '<div class="day-row empty">No dinners entered for this week.</div>'}</div>
+          <div class="days">${rows || '<div class="message">No dinners scheduled for this week.</div>'}</div>
         </div>
       </ha-card>
     `;
+  }
 
-    this.shadowRoot.querySelectorAll(".meal").forEach((node) => {
-      if (node.textContent === "No dinner planned") node.classList.add("empty");
-    });
+  _renderLoading() {
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display:block; }
+        ha-card { color:var(--primary-text-color); }
+        .content { padding:16px; }
+        .header { display:flex; justify-content:space-between; gap:12px; margin-bottom:12px; font-size:1.15rem; font-weight:600; }
+        .message { color:var(--secondary-text-color); font-size:.9rem; }
+      </style>
+      <ha-card><div class="content">
+        <div class="header"><span>${this._escape(this._config.title || "Dinner Menu")}</span></div>
+        <div class="message">Loading this week's dinner menu…</div>
+      </div></ha-card>
+    `;
   }
 
   _escape(value) {
@@ -191,46 +283,33 @@ class DinnerMenuCardEditor extends HTMLElement {
   _schema() {
     return [
       { name: "title", selector: { text: {} } },
-      ...DAYS.map((day) => ({
-        name: day.key,
-        selector: {
-          entity: {
-            filter: [{ domain: "input_text" }],
-          },
-        },
-      })),
+      { name: "calendar", selector: { entity: { filter: [{ domain: "calendar" }] } },
+        required: true },
       { name: "hide_empty_days", selector: { boolean: {} } },
     ];
   }
 
   _label(schema) {
     if (schema.name === "title") return "Card title";
-    if (schema.name === "hide_empty_days") return "Hide days with no dinner entered";
-    const day = DAYS.find((item) => item.key === schema.name);
-    return day ? `${day.label} dinner helper` : schema.name;
+    if (schema.name === "calendar") return "Dinner calendar";
+    if (schema.name === "hide_empty_days") return "Hide days with no scheduled events";
+    return schema.name;
   }
 
   _ensureForm() {
     if (!this.shadowRoot || this._form) return;
-
     this.shadowRoot.innerHTML = `
       <style>
-        :host { display: block; }
-        .hint {
-          color: var(--secondary-text-color);
-          font-size: 12px;
-          line-height: 1.5;
-          margin: 0 0 12px;
-        }
-        ha-form { display: block; }
+        :host { display:block; }
+        .hint { color:var(--secondary-text-color); font-size:12px; line-height:1.5; margin:0 0 12px; }
+        ha-form { display:block; }
       </style>
       <div class="hint">
-        Select the input_text helper that contains each day's dinner. You can leave
-        a day blank if you do not want to use it.
+        Choose a Home Assistant calendar containing your dinner plans. Event titles will appear
+        under their scheduled day, in Sunday–Saturday order.
       </div>
       <ha-form></ha-form>
     `;
-
     this._form = this.shadowRoot.querySelector("ha-form");
     this._form.schema = this._schema();
     this._form.computeLabel = (schema) => this._label(schema);
@@ -243,7 +322,6 @@ class DinnerMenuCardEditor extends HTMLElement {
         composed: true,
       }));
     });
-
     if (this._hass) this._form.hass = this._hass;
     this._form.data = this._config;
   }
@@ -260,7 +338,7 @@ window.customCards = window.customCards || [];
 window.customCards.push({
   type: "dinner-menu-card",
   name: "Dinner Menu Card",
-  description: "A simple weekly dinner menu using input_text helpers.",
+  description: "A minimalist weekly dinner menu using a Home Assistant calendar.",
   preview: true,
   documentationURL: "https://github.com/anazario93/ha-dinner-menu-card",
 });
