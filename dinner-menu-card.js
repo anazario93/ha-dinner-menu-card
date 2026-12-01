@@ -363,7 +363,7 @@ if (!customElements.get("dinner-menu-card-editor")) {
 
 window.customCards = window.customCards || [];
 window.customCards.push({
-  type: "dinner-menu-card",
+  type: "custom:dinner-menu-card",
   name: "Dinner Menu Card",
   description: "A minimalist weekly dinner menu using a Home Assistant calendar.",
   preview: true,
